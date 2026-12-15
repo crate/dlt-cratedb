@@ -82,23 +82,23 @@ dependencies = [
   "dlt[postgres]",
 ]
 optional-dependencies.develop = [
-  "mypy>=1.11,<2.4",
+  "mypy>=1.11,<2.5",
   "poethepoet<1",
   "pyproject-fmt<3",
-  "ruff<0.16",
+  "ruff<0.18",
   "validate-pyproject>=0.23,<1",
 ]
 optional-dependencies.release = [
   "build<2",
-  "twine>=6,<7",
+  "twine>=6,<8",
 ]
 optional-dependencies.test = [
   "duckdb>=1.4.2.dev1",
-  "hexbytes<2",
-  "pyarrow<26",
+  "hexbytes<3",
+  "pyarrow<27",
   "pytest<10",
   "pytest-cov<8",
-  "sqlfluff<4.2",
+  "sqlfluff<4.7",
   "verlib2",
 ]
 
