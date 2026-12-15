@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2026/12/15 v0.2.0
+
 - Fixed `merge` replacing the whole table on CrateDB (GH-6): `delete-insert` now
   deletes the destination rows matching the batch by primary or merge key and inserts
   the batch, keeping every other row. Nested tables, `hard_delete`, `dedup_sort`,
