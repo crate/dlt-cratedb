@@ -15,7 +15,6 @@ sa_sql_client = SqlalchemyClient(
 
 ```python
 class CrateDbClient:
-
     def _row_to_schema_info2(self, query: str, *args: Any) -> StorageSchemaInfo:
         """
         If there's no dataset/schema, return `None`.
@@ -71,7 +70,10 @@ class CrateDbClient:
 
         dlt.destinations.exceptions.DatabaseUndefinedRelation: Relation 'testdrive_staging._dlt_loads' unknown
         """
-        if not isinstance(exception, (psycopg2.errors.UndefinedTable, dlt.destinations.exceptions.DatabaseUndefinedRelation)):
+        if not isinstance(
+            exception,
+            (psycopg2.errors.UndefinedTable, dlt.destinations.exceptions.DatabaseUndefinedRelation),
+        ):
             return False
         msg = str(exception)
         if "Relation" in msg and "unknown" in msg:
@@ -89,10 +91,16 @@ class CrateDbClient:
         b) TODO: Refactor to synthesize an empty result, see `job_client_impl.get_stored_state`.
         c) Resolve in CrateDB.
         """
-        if not isinstance(exception, (psycopg2.errors.InternalError_, dlt.destinations.exceptions.DatabaseTransientException)):
+        if not isinstance(
+            exception,
+            (
+                psycopg2.errors.InternalError_,
+                dlt.destinations.exceptions.DatabaseTransientException,
+            ),
+        ):
             return False
         error_message = str(exception)
-        #print("error_message:", error_message)
+        # print("error_message:", error_message)
         if "Schema" in error_message and "unknown" in error_message:
             return True
         return False
