@@ -101,10 +101,22 @@ class CrateDbSqlClient(Psycopg2SqlClient):
 
     def drop_dataset(self) -> None:
         """
-        CrateDB does not know `CREATE|DROP SCHEMA ...` statements.
-        A no-op is not enough, because downstream operations expect the schema to exist.
+        CrateDB before 6.3 does not know `DROP SCHEMA ... CASCADE`, so drop every table
+        and view of the dataset one by one, including the `_placeholder` table.
         """
-        self.execute_sql(f"DROP TABLE IF EXISTS {self.fully_qualified_dataset_name()}._placeholder")
+        _, schema_name, _ = self._get_information_schema_components()
+        rows = self.execute_sql(
+            "SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = %s",
+            schema_name,
+        )
+        # Drop views first, so no view is left pointing at a dropped table.
+        relations = sorted(rows or [], key=lambda row: row[1] != "VIEW")
+        dataset_name = self.fully_qualified_dataset_name()
+        for table_name, table_type in relations:
+            kind = "VIEW" if table_type == "VIEW" else "TABLE"
+            # Table names come from the catalog as stored: quote them, but do not casefold them.
+            qualified_name = f"{dataset_name}.{self.capabilities.escape_identifier(table_name)}"
+            self.execute_sql(f"DROP {kind} IF EXISTS {qualified_name}")
 
     def _truncate_table_sql(self, qualified_table_name: str) -> str:
         """
