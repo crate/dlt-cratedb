@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed `drop_dataset()` leaving the dataset's tables in place (GH-81): it only dropped
+  the `_placeholder` table. It now drops every table and view of the dataset, since
+  CrateDB before 6.3 does not support `DROP SCHEMA ... CASCADE`.
+
 ## 2026/12/15 v0.2.0
 
 - Fixed `merge` replacing the whole table on CrateDB (GH-6): `delete-insert` now
