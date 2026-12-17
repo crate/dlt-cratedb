@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed `drop_dataset()` leaving data and dlt metadata tables behind on CrateDB.
+  It now drops all base tables in the selected dataset, not just its placeholder (GH-81).
+
 ## 2026/12/15 v0.2.0
 
 - Fixed `merge` replacing the whole table on CrateDB (GH-6): `delete-insert` now
