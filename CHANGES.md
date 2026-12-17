@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed `insert-from-staging` copying stale rows on CrateDB (GH-76). Refresh the staging
+  and destination tables before replacing the batch, then refresh the destination so
+  the replacement is queryable when the load returns.
+
 ## 2026/12/15 v0.2.0
 
 - Fixed `merge` replacing the whole table on CrateDB (GH-6): `delete-insert` now

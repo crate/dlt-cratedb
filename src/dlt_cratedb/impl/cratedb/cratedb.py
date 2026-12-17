@@ -27,6 +27,26 @@ HINT_TO_CRATEDB_ATTR: Dict[TColumnHint, str] = {"unique": ""}
 logger = logging.getLogger(__name__)
 
 
+class CrateDbInsertFromStagingJob(SqlStagingReplaceFollowupJob):
+    """Refresh both sides of an insert-from-staging replacement."""
+
+    @classmethod
+    def generate_sql(
+        cls,
+        table_chain: Sequence[PreparedTableSchema],
+        sql_client: SqlClientBase[Any],
+    ) -> List[str]:
+        destination = [sql_client.make_qualified_table_name(table["name"]) for table in table_chain]
+        with sql_client.with_staging_dataset():
+            staging = [sql_client.make_qualified_table_name(table["name"]) for table in table_chain]
+        # The DELETE must see prior rows, and the INSERT SELECT must see this batch's staging rows.
+        return [
+            f"REFRESH TABLE {', '.join(destination + staging)}",
+            *super().generate_sql(table_chain, sql_client),
+            f"REFRESH TABLE {', '.join(destination)}",
+        ]
+
+
 class CrateDbStagingReplaceJob(SqlStagingReplaceFollowupJob):
     @classmethod
     def generate_sql(
@@ -332,6 +352,13 @@ class CrateDbClient(PostgresClient):
         -- https://github.com/crate/dlt-cratedb/issues/6
         """
         return [CrateDbMergeJob.from_table_chain(table_chain, self.sql_client)]
+
+    def _create_replace_followup_jobs(
+        self, table_chain: Sequence[PreparedTableSchema]
+    ) -> List[FollowupJobRequest]:
+        if table_chain[0].get("x-replace-strategy") == "insert-from-staging":
+            return [CrateDbInsertFromStagingJob.from_table_chain(table_chain, self.sql_client)]
+        return super()._create_replace_followup_jobs(table_chain)
 
     def complete_load(self, load_id: str) -> None:
         """
