@@ -113,7 +113,7 @@ class CrateDbSqlClient(Psycopg2SqlClient):
         relations = sorted(rows or [], key=lambda row: row[1] != "VIEW")
         dataset_name = self.fully_qualified_dataset_name()
         for table_name, table_type in relations:
-            kind = "VIEW" if table_type == "VIEW" else "TABLE"
+            kind = {"VIEW": "VIEW", "FOREIGN": "FOREIGN TABLE"}.get(table_type, "TABLE")
             # Table names come from the catalog as stored: quote them, but do not casefold them.
             qualified_name = f"{dataset_name}.{self.capabilities.escape_identifier(table_name)}"
             self.execute_sql(f"DROP {kind} IF EXISTS {qualified_name}")

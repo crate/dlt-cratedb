@@ -1,10 +1,3 @@
-"""
-`drop_dataset()` must drop every table of the dataset, not only CrateDB's `_placeholder` table.
-
-CrateDB before 6.3 does not know `DROP SCHEMA ... CASCADE`, so the SQL client drops each
-table and view of the dataset on its own.
-"""
-
 import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple
@@ -49,6 +42,7 @@ def test_drop_dataset_drops_every_relation_of_the_dataset() -> None:
             ("t", "BASE TABLE"),
             ("t_view", "VIEW"),
             ('Mixed"Case', "BASE TABLE"),
+            ("f", "FOREIGN"),
         ]
     )
 
@@ -61,6 +55,7 @@ def test_drop_dataset_drops_every_relation_of_the_dataset() -> None:
         ('DROP TABLE IF EXISTS "drops"."_placeholder"', ()),
         ('DROP TABLE IF EXISTS "drops"."t"', ()),
         ('DROP TABLE IF EXISTS "drops"."Mixed""Case"', ()),
+        ('DROP FOREIGN TABLE IF EXISTS "drops"."f"', ()),
     ]
 
 
@@ -96,6 +91,17 @@ def test_drop_dataset_drops_all_tables(credentials: CrateDbCredentials, tmp_path
     assert "_placeholder" in _table_names(pipeline)
 
     with pipeline.sql_client() as client:
-        client.drop_dataset()
+        dataset = client.fully_qualified_dataset_name()
+        server = f"{dataset_name}_server"
+        client.execute_sql(f"CREATE VIEW {dataset}.v AS SELECT * FROM {dataset}.t")
+        client.execute_sql(
+            f"CREATE SERVER {server} FOREIGN DATA WRAPPER jdbc"
+            " OPTIONS (url 'jdbc:postgresql://localhost:5432/')"
+        )
+        try:
+            client.execute_sql(f"CREATE FOREIGN TABLE {dataset}.f (id INT) SERVER {server}")
+            client.drop_dataset()
+        finally:
+            client.execute_sql(f"DROP SERVER {server} CASCADE")
 
     assert _table_names(pipeline) == []
