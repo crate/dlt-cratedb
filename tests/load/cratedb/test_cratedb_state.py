@@ -38,15 +38,8 @@ def _pipeline(
 
 
 def _drop_tables(pipeline: dlt.Pipeline) -> None:
-    """`drop_dataset()` only drops CrateDB's placeholder table, so drop everything explicitly."""
     with pipeline.sql_client() as client:
-        with client.execute_query(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema = %s",
-            pipeline.dataset_name,
-        ) as cur:
-            names = [row[0] for row in cur.fetchall()]
-        for name in names:
-            client.execute_sql(f"DROP TABLE IF EXISTS {client.make_qualified_table_name(name)}")
+        client.drop_dataset()
 
 
 def _statements_issued_by_complete_load(pipeline: dlt.Pipeline) -> Tuple[str, List[str]]:
