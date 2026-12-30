@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed loads reporting success when CrateDB skipped rows (GH-73). CrateDB skips rows of
+  a multi-row `INSERT` it cannot store without raising an error. Such a load now fails,
+  also when `merge` or `replace` copies the rows from staging.
 - Fixed `drop_dataset()` leaving the dataset's tables in place (GH-81): it only dropped
   the `_placeholder` table. It now drops every table and view of the dataset, since
   CrateDB before 6.3 does not support `DROP SCHEMA ... CASCADE`.
