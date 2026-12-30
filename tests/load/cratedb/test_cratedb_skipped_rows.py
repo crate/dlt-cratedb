@@ -24,15 +24,13 @@ def pipeline(credentials: CrateDbCredentials, tmp_path: Path) -> Iterator[dlt.Pi
     )
     yield pipeline
     with pipeline.sql_client() as client:
-        tables = client.execute_sql(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema = %s", name
-        )
-        for (table,) in tables:
-            client.execute_sql(f"DROP TABLE IF EXISTS {client.make_qualified_table_name(table)}")
+        client.drop_dataset()
+        with client.with_staging_dataset():
+            client.drop_dataset()
 
 
-def _load(pipeline: dlt.Pipeline, rows: List[Dict[str, Any]]) -> None:
-    pipeline.run(rows, table_name="items", columns={"data": {"data_type": "json"}})
+def _load(pipeline: dlt.Pipeline, rows: List[Dict[str, Any]], **kwargs: Any) -> None:
+    pipeline.run(rows, table_name="items", columns={"data": {"data_type": "json"}}, **kwargs)
 
 
 def _stored_ids(pipeline: dlt.Pipeline) -> List[int]:
@@ -93,3 +91,18 @@ def test_split_file_without_skipped_rows(pipeline: dlt.Pipeline, split_inserts: 
     _load(pipeline, [{"id": i, "body": "a\r\nb),\n(%s {} \x85"} for i in range(100)])
     assert split_inserts[0] > 1
     assert _stored_ids(pipeline) == list(range(100))
+
+
+@pytest.mark.parametrize("strategy", ["delete-insert", "scd2"])
+def test_skipped_row_in_copy_from_staging_fails_load(pipeline: dlt.Pipeline, strategy: str) -> None:
+    """The staging table is new, so it stores the text that the destination's `k` cannot hold."""
+    _load(pipeline, [{"id": 1, "data": {"k": 1}}])
+    rows = [{"id": 2, "data": {"k": "abc"}}, {"id": 3, "data": {"other": 1}}]
+    with pytest.raises(PipelineStepFailed, match="CrateDB skipped 1 of 2 rows"):
+        _load(
+            pipeline,
+            rows,
+            write_disposition={"disposition": "merge", "strategy": strategy},
+            primary_key="id",
+        )
+    assert _stored_ids(pipeline) == [1, 3]

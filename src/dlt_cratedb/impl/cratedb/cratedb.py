@@ -13,6 +13,7 @@ from dlt.common.storages import FileStorage
 from dlt.destinations.exceptions import DatabaseUndefinedRelation, LoadJobTerminalException
 from dlt.destinations.impl.postgres.postgres import PostgresClient
 from dlt.destinations.insert_job_client import InsertValuesJobClient, InsertValuesLoadJob
+from dlt.destinations.job_client_impl import SqlLoadJob
 from dlt.destinations.sql_client import SqlClientBase
 from dlt.destinations.sql_jobs import SqlMergeFollowupJob, SqlStagingReplaceFollowupJob
 from dlt.destinations.utils import get_deterministic_temp_table_name
@@ -291,6 +292,20 @@ class CrateDbMergeJob(SqlMergeFollowupJob):
         )
 
 
+def _fail_on_skipped_rows(file_path: str, table_name: str, stored: int, expected: int) -> None:
+    """
+    Raise a terminal error, because a retry would skip the same rows again.
+    """
+    if stored < expected:
+        raise LoadJobTerminalException(
+            file_path,
+            f"CrateDB skipped {expected - stored} of {expected} rows for table {table_name}."
+            " The other rows are stored. Common causes are text values longer than 32766"
+            " bytes, JSON keys whose values have different types across rows, and JSON keys"
+            " containing dots or square brackets.",
+        )
+
+
 class CrateDbInsertValuesLoadJob(InsertValuesLoadJob):
     """
     Fail the job when CrateDB skips rows.
@@ -311,14 +326,35 @@ class CrateDbInsertValuesLoadJob(InsertValuesLoadJob):
             with self._sql_client.execute_query("".join(fragments)) as cursor:
                 stored += cursor.native_cursor.rowcount  # type: ignore[attr-defined]
 
-        if stored < expected:
-            raise LoadJobTerminalException(
-                self._file_path,
-                f"CrateDB skipped {expected - stored} of {expected} rows for table {table_name}."
-                " The other rows are stored. Common causes are text values longer than 32766"
-                " bytes, JSON keys whose values have different types across rows, and JSON keys"
-                " containing dots or square brackets.",
+        _fail_on_skipped_rows(self._file_path, table_name, stored, expected)
+
+
+class CrateDbSqlLoadJob(SqlLoadJob):
+    """
+    Fail the job when CrateDB skips rows while copying them from staging.
+
+    `merge` and `replace` copy with `INSERT INTO ... SELECT ...`, which skips rows like a
+    multi-row `INSERT` does, for example when a JSON key has another type in the destination.
+    """
+
+    def run(self) -> None:
+        self._sql_client = self._job_client.sql_client
+        with FileStorage.open_zipsafe_ro(self._file_path, "r", encoding="utf-8") as f:
+            statements = self._split_fragments(f.read())
+        for statement in statements:
+            # dlt writes each statement on one line, and starts the query with `SELECT`
+            target, _, query = statement.partition(" SELECT ")
+            if not (query and target.startswith("INSERT INTO ")):
+                self._sql_client.execute_sql(statement)
+                continue
+            # count first, because the insert can change what its own query selects
+            ((expected,),) = self._sql_client.execute_sql(
+                f"SELECT count(*) FROM (SELECT {query}) AS batch"
             )
+            with self._sql_client.execute_query(statement) as cursor:
+                stored = cursor.native_cursor.rowcount  # type: ignore[attr-defined]
+            table_name = target[len("INSERT INTO ") :].split("(")[0].strip()
+            _fail_on_skipped_rows(self._file_path, table_name, stored, expected)
 
 
 class CrateDbClient(PostgresClient):
@@ -353,6 +389,8 @@ class CrateDbClient(PostgresClient):
         job = InsertValuesJobClient.create_load_job(self, table, file_path, load_id, restore)
         if isinstance(job, InsertValuesLoadJob):
             return CrateDbInsertValuesLoadJob(file_path)
+        if isinstance(job, SqlLoadJob):
+            return CrateDbSqlLoadJob(file_path)
         return job
 
     def _create_merge_followup_jobs(
