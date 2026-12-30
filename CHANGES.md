@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed loads reporting success when CrateDB skipped rows (GH-73). CrateDB skips rows of
+  a multi-row `INSERT` it cannot store without raising an error. Such a load now fails.
+
 ## 2026/12/15 v0.2.0
 
 - Fixed `merge` replacing the whole table on CrateDB (GH-6): `delete-insert` now

@@ -9,9 +9,10 @@ from dlt.common.destination.client import (
     PreparedTableSchema,
 )
 from dlt.common.schema import Schema, TColumnHint
-from dlt.destinations.exceptions import DatabaseUndefinedRelation
+from dlt.common.storages import FileStorage
+from dlt.destinations.exceptions import DatabaseUndefinedRelation, LoadJobTerminalException
 from dlt.destinations.impl.postgres.postgres import PostgresClient
-from dlt.destinations.insert_job_client import InsertValuesJobClient
+from dlt.destinations.insert_job_client import InsertValuesJobClient, InsertValuesLoadJob
 from dlt.destinations.sql_client import SqlClientBase
 from dlt.destinations.sql_jobs import SqlMergeFollowupJob, SqlStagingReplaceFollowupJob
 from dlt.destinations.utils import get_deterministic_temp_table_name
@@ -290,6 +291,36 @@ class CrateDbMergeJob(SqlMergeFollowupJob):
         )
 
 
+class CrateDbInsertValuesLoadJob(InsertValuesLoadJob):
+    """
+    Fail the job when CrateDB skips rows.
+
+    CrateDB does not raise an error when it cannot store some rows of a multi-row `INSERT`.
+    It skips them, and only reports a lower row count.
+
+    """
+
+    def run(self) -> None:
+        with FileStorage.open_zipsafe_ro(self._file_path, "r", encoding="utf-8") as f:
+            expected = sum(1 for _ in f) - 2
+
+        self._sql_client = self._job_client.sql_client
+        table_name = self._sql_client.make_qualified_table_name(self.load_table_name)
+        stored = 0
+        for fragments in self._insert(table_name, self._file_path):
+            with self._sql_client.execute_query("".join(fragments)) as cursor:
+                stored += cursor.native_cursor.rowcount  # type: ignore[attr-defined]
+
+        if stored < expected:
+            raise LoadJobTerminalException(
+                self._file_path,
+                f"CrateDB skipped {expected - stored} of {expected} rows for table {table_name}."
+                " The other rows are stored. Common causes are text values longer than 32766"
+                " bytes, JSON keys whose values have different types across rows, and JSON keys"
+                " containing dots or square brackets.",
+            )
+
+
 class CrateDbClient(PostgresClient):
     def __init__(
         self,
@@ -320,9 +351,9 @@ class CrateDbClient(PostgresClient):
         CrateDB only supports the "insert values" paradigm.
         """
         job = InsertValuesJobClient.create_load_job(self, table, file_path, load_id, restore)
-        if job is not None:
-            return job
-        return None
+        if isinstance(job, InsertValuesLoadJob):
+            return CrateDbInsertValuesLoadJob(file_path)
+        return job
 
     def _create_merge_followup_jobs(
         self, table_chain: Sequence[PreparedTableSchema]
